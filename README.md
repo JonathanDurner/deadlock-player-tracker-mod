@@ -17,7 +17,7 @@ Deadlock's UI scripts can't read files and can't make web requests, so the mod h
 |---|---|
 | **End-of-match hook** | Appended to the game's own post-game scripts. The engine passes the ranked progress screen a JSON payload with `match_id`, `winning_team`, `local_player` and `all_players[{account_id, hero_id, team}]`. The hook wraps that function, pairs each account with its name from the scoreboard (matched by hero), and records the match. If the ranked screen never runs, a names-only fallback reads the post-game scoreboard instead. |
 | **HUD script** | Loaded by a recompiled `base_hud` layout, which is the stock layout plus one `<scripts>` include. It reads names from the top bar (`#TeamFriendly` / `#TeamEnemy`) and adds a badge `Label` under each player you've met. |
-| **Storage page** (`web/`) | A small HTML page that the mod opens in a hidden in-game web panel (`CitadelHTMLPanel`). It keeps the data in the browser storage of the game's embedded Chromium. The mod sends requests through the URL `#hash` and reads replies from the page title; long replies are split into chunks. |
+| **Storage page** (`web/`) | A small HTML page that the mod opens in a hidden in-game web panel (`CitadelHTMLPanel`). It keeps the data in the browser storage of the game's embedded Chromium. The mod sends requests through the URL `#hash` and reads replies from the page title; long replies are split into chunks. The game's browser won't open `file://` pages, so the page is served from GitHub Pages at <https://jonathandurner.github.io/deadlock-player-tracker-mod/storage.html>. Only the empty page is downloaded; your match data stays on your PC. |
 
 During a match the HUD only shows display names, not Steam IDs, so in-match badges match by name. A player who renamed since you met them shows no badge until the next match end, when their history is reattached to their account. Stats always count by account ID wherever the game provides one.
 
@@ -60,7 +60,7 @@ Options:
 |---|---|
 | `--release` (build) | Turn off debug logging |
 | `--name pakNN_dir.vpk` (build) | Use a different addon slot if `pak60` is taken |
-| `--storage-url <url>` (build) | Load the storage page from somewhere else, such as an https host, if `file://` is blocked in game |
+| `--storage-url <url>` (build) | Load the storage page from another https host (default: this repo's GitHub Pages) |
 | `--deadlock <path>` | Deadlock install folder, if it isn't found automatically |
 | `--uninstall` (install) | Remove the VPK. Your data stays in the game's browser storage |
 
@@ -84,6 +84,7 @@ node --test tests/*.test.mjs
 
 - `tests/core.test.mjs` covers the tracking logic.
 - `tests/layout.test.mjs` compiles the stock `base_hud` layout and checks it against Valve's compiled output. It needs Deadlock and [Source2Viewer-CLI](https://github.com/ValveResourceFormat/ValveResourceFormat/releases) unpacked in `tools/.vrf/`, and is skipped otherwise.
+- After changing `web/`, publish it: `git subtree split --prefix web -b gh-pages` then `git push origin gh-pages`. Keep stored data compatible, because existing players' data lives under that page.
 - `node tools/serve-web.mjs` serves the storage page on 127.0.0.1 so it can be driven from a normal browser.
 - `node tools/vpk.mjs list|extract <vpk> <filter> [out]` inspects game VPKs.
 

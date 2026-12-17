@@ -27,7 +27,13 @@ const opt = (name, def) => {
 };
 const RELEASE = args.includes("--release");
 const DEADLOCK = opt("--deadlock", defaultDeadlockPath());
-const STORAGE_URL = opt("--storage-url", "file:///" + path.join(defaultStorageDir(), "storage.html").replace(/\\/g, "/"));
+// Deadlock's embedded browser will not open file:// pages (it shows about:blank),
+// so the storage page is served from GitHub Pages (gh-pages branch = web/).
+// Data still never leaves your PC: it lives in the game browser's storage for this origin.
+const DEFAULT_STORAGE_URL = "https://jonathandurner.github.io/deadlock-player-tracker-mod/storage.html";
+const STORAGE_URL = args.includes("--local-storage-page")
+  ? "file:///" + path.join(defaultStorageDir(), "storage.html").replace(/\\/g, "/")
+  : opt("--storage-url", DEFAULT_STORAGE_URL);
 const VPK_NAME = opt("--name", "pak60_dir.vpk");
 
 const RANKED = "panorama/scripts/post_game/citadel_db_post_game_progress_ranked.vts_c";
