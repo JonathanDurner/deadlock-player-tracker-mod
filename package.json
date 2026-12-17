@@ -1,0 +1,17 @@
+{
+  "name": "deadlock-player-tracker-mod",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deadlock Panorama mod that tracks the players you have played with and against.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.2"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "build:release": "node tools/build.mjs --release",
+    "install-mod": "node tools/install.mjs",
+    "uninstall-mod": "node tools/install.mjs --uninstall",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

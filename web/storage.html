@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<!--
+  Deadlock Player Tracker storage page.
+  The mod loads this in a hidden in-game CitadelHTMLPanel (embedded Chromium).
+  Panorama has no file or network API, so this page owns the data (localStorage)
+  and the two sides talk like this:
+    request : the mod sets the URL hash to  #<seq>|<encodeURIComponent(JSON {op, a})>
+    response: this page sets document.title to  DPT|<seq>|<chunk>|<chunks>|<text>
+              long answers are split; the mod asks for more with op "chunk".
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>DPT|boot</title>
+<script src="tracker-core.js"></script>
+</head>
+<body>
+<script>
+  "use strict";
+  var CHUNK = 900;
+  var pending = {};
+  var core;
+  try {
+    core = TrackerCore.create(window.localStorage);
+  } catch (e) {
+    document.title = "DPT|fatal|0|1|" + JSON.stringify({ ok: false, error: "no localStorage: " + e.message });
+  }
+
+  function reply(seq, value) {
+    var text = JSON.stringify(value === undefined ? null : value);
+    var chunks = [];
+    for (var i = 0; i < text.length; i += CHUNK) chunks.push(text.slice(i, i + CHUNK));
+    if (!chunks.length) chunks.push("null");
+    pending[seq] = chunks;
+    document.title = "DPT|" + seq + "|0|" + chunks.length + "|" + chunks[0];
+  }
+
+  var lastHash = "";
+  function handle() {
+    var h = location.hash.slice(1);
+    if (!h || h === lastHash) return;
+    lastHash = h;
+    var bar = h.indexOf("|");
+    var seq = h.slice(0, bar);
+    var req;
+    try {
+      req = JSON.parse(decodeURIComponent(h.slice(bar + 1)));
+    } catch (e) {
+      return reply(seq, { ok: false, error: "bad request" });
+    }
+    if (req.op === "chunk") {
+      var c = pending[req.a.seq];
+      if (!c) return reply(seq, { ok: false, error: "no such reply" });
+      document.title = "DPT|" + req.a.seq + "|" + req.a.i + "|" + c.length + "|" + c[req.a.i];
+      return;
+    }
+    if (!core) return reply(seq, { ok: false, error: "no storage" });
+    try {
+      reply(seq, core.call(req.op, req.a));
+    } catch (e) {
+      reply(seq, { ok: false, error: String(e && e.message || e) });
+    }
+  }
+
+  window.addEventListener("hashchange", handle);
+  if (core) document.title = "DPT|ready|0|1|" + JSON.stringify(core.stats());
+  handle();
+</script>
+</body>
+</html>
