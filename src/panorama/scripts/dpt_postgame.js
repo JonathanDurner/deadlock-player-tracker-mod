@@ -25,31 +25,66 @@
     return DPT.rootOf(ctx).FindChildTraverse("ScreensCarousel");
   }
 
-  // Scoreboard rows: #Scoreboard -> #Team1/#Team2 -> #TeamPlayers -> .Player
-  function scoreboardRows() {
-    var page = postGamePage();
-    var board = page && page.FindChildTraverse("Scoreboard");
+  // Player rows exist in two places on the post-game page; the scoreboard tab may
+  // not be built until it is shown, so read whichever has names:
+  //   scoreboard:   #Scoreboard -> #Team1/#Team2 -> #TeamPlayers -> .Player (#PlayerName, #HeroName)
+  //   team screens: #Team1Screen/#Team2Screen -> #TeamPlayers -> .Player (#PlayerName, Label.HeroName)
+  // Team1 is lobby team 0 (Amber), Team2 is lobby team 1 (Sapphire).
+  function rowsFrom(container, team) {
     var rows = [];
-    if (!DPT.valid(board)) return rows;
-    [["Team1", 0], ["Team2", 1]].forEach(function (t) {
-      var table = board.FindChildTraverse(t[0]);
-      var players = table && table.FindChildTraverse("TeamPlayers");
-      if (!DPT.valid(players)) return;
-      players.Children().forEach(function (row) {
-        var nameP = row.FindChildTraverse("PlayerName");
-        var heroP = row.FindChildTraverse("HeroName");
-        var localP = row.FindChildTraverse("LocalPlayerIdentifier");
-        rows.push({
-          team: t[1],
-          name: DPT.valid(nameP) ? String(nameP.text || "").trim() : "",
-          hero: DPT.valid(heroP) ? String(heroP.text || "").trim() : "",
-          account: DPT.valid(nameP) ? DPT.accountIdOf(nameP) : null,
-          local: DPT.valid(localP) ? !!(localP.visible && localP.actuallayoutwidth > 0) : false,
-          panel: row,
-        });
+    var players = DPT.valid(container) ? container.FindChildTraverse("TeamPlayers") : null;
+    if (!DPT.valid(players)) return rows;
+    players.Children().forEach(function (row) {
+      var nameP = row.FindChildTraverse("PlayerName");
+      var heroP = row.FindChildTraverse("HeroName");
+      if (!DPT.valid(heroP)) {
+        var byClass = row.FindChildrenWithClassTraverse("HeroName");
+        heroP = byClass.length ? byClass[0] : null;
+      }
+      var localP = row.FindChildTraverse("LocalPlayerIdentifier");
+      rows.push({
+        team: team,
+        name: DPT.valid(nameP) ? String(nameP.text || "").trim() : "",
+        hero: DPT.valid(heroP) ? String(heroP.text || "").trim() : "",
+        account: DPT.valid(nameP) ? DPT.accountIdOf(nameP) : null,
+        local: DPT.valid(localP) ? !!(localP.visible && localP.actuallayoutwidth > 0) : false,
+        panel: row,
       });
     });
     return rows;
+  }
+
+  function playerRows() {
+    var page = postGamePage();
+    if (!DPT.valid(page)) return { rows: [], source: "no page" };
+    var board = page.FindChildTraverse("Scoreboard");
+    var sources = [
+      ["scoreboard", DPT.valid(board) ? [rowsFrom(board.FindChildTraverse("Team1"), 0), rowsFrom(board.FindChildTraverse("Team2"), 1)] : []],
+      ["team screens", [rowsFrom(page.FindChildTraverse("Team1Screen"), 0), rowsFrom(page.FindChildTraverse("Team2Screen"), 1)]],
+    ];
+    var best = { rows: [], source: "none" };
+    sources.forEach(function (s) {
+      var rows = [].concat.apply([], s[1]);
+      var named = rows.filter(function (r) { return r.name; }).length;
+      if (named > best.rows.filter(function (r) { return r.name; }).length) best = { rows: rows, source: s[0] };
+    });
+    return best;
+  }
+
+  function scoreboardRows() {
+    return playerRows().rows;
+  }
+
+  // When nothing is found, log the page structure around the player lists so the next fix is easy.
+  function logRowsFailure(why) {
+    DPT.log("no player rows found (" + why + ")");
+    var page = postGamePage();
+    if (!DPT.valid(page)) { DPT.log("post-game page panel not found from", DPT.describe(ctx)); return; }
+    ["Scoreboard", "Team1Screen", "Team2Screen"].forEach(function (id) {
+      var p = page.FindChildTraverse(id);
+      DPT.log("#" + id + ": " + (DPT.valid(p) ? "found" : "missing"));
+      if (DPT.valid(p) && DPT.DEBUG) DPT.dumpTree(p, 6, function (x) { return !!x.id || x.paneltype === "Label" || x.paneltype === "CitadelUserName"; });
+    });
   }
 
   function matchIdFromPage() {
@@ -89,12 +124,14 @@
 
     var rows = scoreboardRows();
     var named = rows.filter(function (r) { return r.name; });
-    if (named.length < data.all_players.length && (attempt || 0) < 10) {
-      // Scoreboard still loading: try again shortly.
+    if (named.length < data.all_players.length && (attempt || 0) < 20) {
+      // Player lists still loading: try again shortly.
       $.Schedule(1.0, function () { onRankedData(json, (attempt || 0) + 1); });
       return;
     }
     seenMatches[data.match_id] = true;
+    // Still record (Steam ids are what count), but say why names are missing.
+    if (!named.length) logRowsFailure("ranked match " + data.match_id);
 
     if (DPT.DEBUG) {
       DPT.log("ranked progress data keys:", Object.keys(data).join(","));
@@ -146,11 +183,22 @@
   // ---- Page context: names-only fallback ------------------------------------
   var lastPageMatch = null;
 
-  function pageFallback(matchId) {
+  function pageFallback(matchId, attempt) {
+    attempt = attempt || 0;
+    var found = playerRows();
+    var rows = found.rows.filter(function (r) { return r.name; });
+    if (rows.length < 2) {
+      // The page builds its player lists asynchronously; keep trying for ~30 s.
+      if (attempt < 15 && lastPageMatch === matchId) {
+        $.Schedule(2.0, function () { pageFallback(matchId, attempt + 1); });
+      } else {
+        logRowsFailure("match " + matchId + ", " + found.rows.length + " rows without names");
+      }
+      return;
+    }
+    DPT.debug("player rows for " + matchId + " from " + found.source + ": " + rows.length);
     getBridge().call("hasMatch", matchId, function (src) {
       if (src === "ranked") { DPT.debug("match " + matchId + " already recorded with ids"); return; }
-      var rows = scoreboardRows().filter(function (r) { return r.name; });
-      if (!rows.length) return;
       var local = rows.filter(function (r) { return r.local; })[0];
       if (DPT.DEBUG) {
         var page = postGamePage();
